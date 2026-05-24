@@ -21,6 +21,7 @@ const int NAVE_H = 50;
 
 const int ALIEN_W = 50;
 const int ALIEN_H = 40;
+const int ALIEN_RADIUS = 50;
 const int GAP = ALIEN_W + 10;
 
 const float RADIUS = 50;
@@ -76,19 +77,21 @@ void initAlien(ALIEN *alien, int times){
     alien->size_h = 20 + (rand() % ALIEN_H);
     alien->size_w = 30 + (rand() % ALIEN_W);
     alien->vel_x =  10 + (rand() % VEL_MAX_X);
-    alien->vel_y = alien->size_h*3;
+    alien->vel_y = alien->size_h;
     alien->show = 1;
     alien->collision_times = 0;
     alien->cor = al_map_rgb(rand()%256, rand()%256, rand()%256);
 }
 
-void draw_nave(NAVE *nave){
+void draw_nave(NAVE *nave, ALLEGRO_BITMAP *player_sprite){
 
     float y_base = nave->y + NAVE_H;
+    int original_w = al_get_bitmap_width(player_sprite);
+    int original_h = al_get_bitmap_height(player_sprite);
 
-    al_draw_filled_triangle(nave->x, nave->y, 
-                            (nave->x) - (NAVE_W/2), y_base, (nave->x) + (NAVE_W/2),
-                            y_base, nave->cor);
+
+    al_draw_scaled_bitmap(player_sprite, 0, 0,original_w, original_h, nave->x - NAVE_W/2, nave->y - NAVE_H/2 ,NAVE_W, NAVE_H, ALLEGRO_FLIP_HORIZONTAL);
+
 }
 
 void draw_alien(ALIEN alien){
@@ -120,7 +123,7 @@ void update_nave(NAVE *nave){
 }
 
 void update_alien(ALIEN *alien){
-    if(alien->x > SCREEN_W - ALIEN_W/2 || alien->x < 0){
+    if(alien->x > SCREEN_W - ALIEN_W/2 || alien->x + alien->vel_x < 0){
         alien->y += alien->vel_y;
         alien->vel_x *= -1;
     } 
@@ -164,12 +167,27 @@ void draw_circle(FORCE_FIELD circle){
     al_draw_circle(circle.x, circle.y, circle.r, circle.cor, 2.0);
 }
 
+int verify_alien_out_screen(ALIEN *alien){
+    int count = 0;
+    for(int i = 0; i < ALIENS; i++){
+        if(alien[i].x < 0 || alien[i].x > SCREEN_W || alien[i].y < 0 || alien[i].y > SCREEN_H){
+            alien[i].show = 0;
+        }
+        if(!alien[i].show){
+            count++;
+        }
+    }
+    if(count == ALIENS){
+        return 1;
+    } else return 0;
+}
 
 int main(){
     srand(time(NULL));
     ALLEGRO_DISPLAY *display = NULL;
 	ALLEGRO_EVENT_QUEUE *event_queue = NULL;
     ALLEGRO_TIMER *timer = NULL;
+    ALLEGRO_BITMAP *player_sprite = NULL;
 
     //inicializa o Allegro
 	if(!al_init()) {
@@ -184,6 +202,12 @@ int main(){
 		fprintf(stderr, "failed to create display!\n");
 		return -1;
 	}
+
+    //inicializa o módulo de imagens do Allegro
+    if(!al_init_image_addon()) {
+        fprintf(stderr, "failed to initialize image addon!\n");
+        return -1;
+    }
 
     //inicializa o módulo de primitivas do Allegro
     if(!al_init_primitives_addon()){
@@ -215,6 +239,11 @@ int main(){
     //instala o mouse
     if(!al_install_mouse()){
         fprintf(stderr, "failed to initialize mouse!\n");
+        return -1;
+    }
+    player_sprite = al_load_bitmap("Rocket.png");
+    if(!player_sprite){
+        fprintf(stderr, "failed to initialize bitmap!\n");
         return -1;
     }
 
@@ -263,6 +292,8 @@ int main(){
             draw_scenario();
 
             update_nave(&nave);
+
+            
         
             for(int i = 0; i < ENTITIES; i++){
                 if(force_field[i].is_active){
@@ -283,7 +314,14 @@ int main(){
                     }
                 }
             }
-            draw_nave(&nave);
+            draw_nave(&nave, player_sprite);
+
+            if(verify_alien_out_screen(alien)){
+                for(int i = 0; i < ALIENS; i++){
+                    initAlien(&alien[i], i);
+                }
+                init_force_field_alien(force_field);
+            }
 
             for(int i = 0; i < ALIENS; i++){
                 if(alien[i].show){
