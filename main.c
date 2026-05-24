@@ -1,12 +1,15 @@
-#include <stdio.h>
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_primitives.h>
 #include <allegro5/allegro_image.h>
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>  
 
-#define ALIENS 4
+#define ALIENS 5
 #define VEL_MAX_X 10
+
+const int ENTITIES = ALIENS + 1;
 
 const int SCREEN_W = 960;
 const int SCREEN_H = 540;
@@ -36,14 +39,18 @@ typedef struct Alien{
     float x, y;
     float vel_x, vel_y;
     int size_h, size_w;
+    int show;
+    int collision_times;
     ALLEGRO_COLOR cor;
 } ALIEN;
 
-typedef struct Circle{
+typedef struct Force_Field{
     float x, y;
     float r;
+    int is_active;
+    int32_t activate_time;
     ALLEGRO_COLOR cor;
-} CIRCLE;
+} FORCE_FIELD;
 
 void draw_scenario(){
     al_clear_to_color(al_map_rgb(0,0,0));
@@ -69,7 +76,9 @@ void initAlien(ALIEN *alien, int times){
     alien->size_h = 20 + (rand() % ALIEN_H);
     alien->size_w = 30 + (rand() % ALIEN_W);
     alien->vel_x =  10 + (rand() % VEL_MAX_X);
-    alien->vel_y = alien->size_h;
+    alien->vel_y = alien->size_h*3;
+    alien->show = 1;
+    alien->collision_times = 0;
     alien->cor = al_map_rgb(rand()%256, rand()%256, rand()%256);
 }
 
@@ -118,21 +127,40 @@ void update_alien(ALIEN *alien){
     alien->x += alien->vel_x;
 }
 
-int colisao_alien_solo(ALIEN alien){
-    if(alien.y + ALIEN_H > SCREEN_H - GRASS_H){
+int collision_alien_field(ALIEN alien, FORCE_FIELD field){
+    float x_a_f = pow(alien.x - field.x, 2);
+    float y_a_f = pow(alien.y - field.y, 2);
+    float distance_field_alien = sqrt(x_a_f + y_a_f);
+    if(distance_field_alien <= field.r){
         return 1;
     } else return 0;
 }
 
-int init_circle(CIRCLE *circle, NAVE nave){
-    circle->x = nave.x;
-    circle->y = nave.y;
-    circle->r = RADIUS;
-    circle->cor = al_map_rgb(0, 255, 0);
-    return 1;
+void init_force_field_alien(FORCE_FIELD *force){
+    for(int i = 0; i < ALIENS; i++){
+        force[i].r = RADIUS;
+        force[i].is_active = 0;
+        force[i].cor = al_map_rgb(0, 255, 0);
+    }
 }
 
-void draw_circle(CIRCLE circle){
+void init_force_field_nave(FORCE_FIELD *force){
+    force->r = RADIUS;
+    force->is_active = 0;
+    force->cor = al_map_rgb(0, 255, 0);
+}
+
+void update_force_field_alien(FORCE_FIELD *force, ALIEN alien){
+    force->x = alien.x;
+    force->y = alien.y;
+}
+
+void update_force_field_nave(FORCE_FIELD *force, NAVE nave){
+    force->x = nave.x;
+    force->y = nave.y;
+}
+
+void draw_circle(FORCE_FIELD circle){
     al_draw_circle(circle.x, circle.y, circle.r, circle.cor, 2.0);
 }
 
@@ -211,8 +239,9 @@ int main(){
     NAVE nave;
     initNave(&nave);
 
-    CIRCLE circle;
-    init_circle(&circle, nave);
+    FORCE_FIELD force_field[ENTITIES];
+    init_force_field_alien(force_field);
+    init_force_field_nave(&force_field[ENTITIES - 1]);
 
     ALIEN alien[ALIENS];
     for(int i = 0; i < ALIENS; i++){
@@ -220,7 +249,7 @@ int main(){
     }
 
     int playing = 1;
-    int show_circle = 0;
+    int64_t activate_time = 0;
     al_start_timer(timer);
     while (playing)
     {
@@ -234,39 +263,57 @@ int main(){
             draw_scenario();
 
             update_nave(&nave);
-
-            if(show_circle){
-                draw_circle(circle);
+        
+            for(int i = 0; i < ENTITIES; i++){
+                if(force_field[i].is_active){
+                    draw_circle(force_field[i]);
+                    for(int j = 0; j < ALIENS; j++){
+                        if(collision_alien_field(alien[j], force_field[i]) && alien[j].collision_times < 1){
+                            alien[j].show = 0;
+                            force_field[j].is_active = 1;
+                            force_field[j].activate_time = al_get_timer_count(timer) + FPS*0.5;
+                            alien[j].collision_times++;
+                            update_force_field_alien(&force_field[j], alien[j]);
+                        }
+                        
+                    }
+                    
+                if(al_get_timer_count(timer) >= force_field[i].activate_time){
+                        force_field[i].is_active = 0;
+                    }
+                }
             }
             draw_nave(&nave);
 
             for(int i = 0; i < ALIENS; i++){
-                update_alien(&alien[i]);
-                draw_alien(alien[i]);
+                if(alien[i].show){
+                    update_alien(&alien[i]);
+                    draw_alien(alien[i]);
+                }
             }
 
             al_flip_display();
 
-            for(int i = 0; i < ALIENS; i++){
-                if(colisao_alien_solo(alien[i])){
-                    playing = 0;
-                }
-            }
+           
 
             if(al_get_timer_count(timer)%(int)FPS == 0){
-                printf("\n%d segundos se passaram..", (int)(al_get_timer_count(timer)/FPS));
+               // printf("\n%d segundos se passaram..", (int)(al_get_timer_count(timer)/FPS));
             }
         }else if(ev.type == ALLEGRO_EVENT_DISPLAY_CLOSE){
             playing = 0;
         } else if (ev.type == ALLEGRO_EVENT_KEY_DOWN){
-            printf("\ncodigo tecla %d", ev.keyboard.keycode);
+           // printf("\ncodigo tecla %d", ev.keyboard.keycode);
 
             switch(ev.keyboard.keycode){
                 case ALLEGRO_KEY_A: nave.esq = 1; break;
                 case ALLEGRO_KEY_D: nave.dir = 1; break;
                 case ALLEGRO_KEY_W: nave.up  = 1; break;
                 case ALLEGRO_KEY_S: nave.down= 1; break;
-                case ALLEGRO_KEY_SPACE: show_circle = init_circle(&circle, nave); break;
+                case ALLEGRO_KEY_SPACE: if(!force_field[ENTITIES - 1].is_active){
+                    force_field[ENTITIES - 1].is_active = 1;
+                    force_field[ENTITIES - 1].activate_time = al_get_timer_count(timer) + FPS*0.5;
+                    update_force_field_nave(&force_field[ENTITIES - 1], nave);
+                }; break;
                 default: break;
             }
         } else if (ev.type == ALLEGRO_EVENT_KEY_UP){
