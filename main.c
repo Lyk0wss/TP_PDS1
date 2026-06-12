@@ -1,35 +1,39 @@
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_primitives.h>
 #include <allegro5/allegro_image.h>
+#include <allegro5/allegro_font.h>
+#include <allegro5/allegro_ttf.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>  
 
-#define ALIENS 5
-#define VEL_MAX_X 10
+#define ALIENS 15
+#define VEL_MAX_X 5
 
 const int ENTITIES = ALIENS + 1;
 
-const int SCREEN_W = 960;
-const int SCREEN_H = 540;
+const int SCREEN_W = 1040;
+const int SCREEN_H = 680;
 
 const int GRASS_H = 60;
 
-const int NAVE_W = 100;
+const int NAVE_W = 50;
 const int NAVE_H = 50;
+const int NAVE_RADIUS = 23;
 
 const int ALIEN_W = 50;
 const int ALIEN_H = 40;
-const int ALIEN_RADIUS = 50;
+const int ALIEN_RADIUS = 60;
 const int GAP = ALIEN_W + 10;
 
-const float RADIUS = 50;
+const float RADIUS = 65;
 
 const float FPS = 60;
 
 typedef struct Nave{
     float x, y;
+    int radius;
     float vel;
     int esq, dir;
     int up, down;
@@ -39,7 +43,7 @@ typedef struct Nave{
 typedef struct Alien{
     float x, y;
     float vel_x, vel_y;
-    int size_h, size_w;
+    int size_h, size_w, radius;
     int show;
     int collision_times;
     ALLEGRO_COLOR cor;
@@ -53,16 +57,17 @@ typedef struct Force_Field{
     ALLEGRO_COLOR cor;
 } FORCE_FIELD;
 
-void draw_scenario(){
+void draw_scenario(ALLEGRO_BITMAP *background){
+    int original_w = al_get_bitmap_width(background);
+    int original_h = al_get_bitmap_height(background);
     al_clear_to_color(al_map_rgb(0,0,0));
-
-    al_draw_filled_rectangle(0, SCREEN_H - GRASS_H, SCREEN_W, SCREEN_H,
-                             al_map_rgb(0, 255, 0));
+    al_draw_scaled_bitmap(background, 0, 0, original_w, original_h, 0, 0, SCREEN_W, SCREEN_H, 0);
 }
 
 void initNave(NAVE *nave){
     nave->x = SCREEN_W/2;
     nave->y = SCREEN_H - (GRASS_H + NAVE_H/2);
+    nave->radius = NAVE_RADIUS;
     nave->vel = 20;
     nave->esq = 0;
     nave->dir = 0;
@@ -72,12 +77,13 @@ void initNave(NAVE *nave){
 }
 
 void initAlien(ALIEN *alien, int times){
-    alien->x = times*GAP;
+    alien->x = (rand() % SCREEN_W);
     alien->y = 0;
     alien->size_h = 20 + (rand() % ALIEN_H);
     alien->size_w = 30 + (rand() % ALIEN_W);
-    alien->vel_x =  10 + (rand() % VEL_MAX_X);
-    alien->vel_y = alien->size_h;
+    alien->radius = 10 + (rand() % ALIEN_RADIUS);
+    alien->vel_x  = 10 + (rand() % VEL_MAX_X);
+    alien->vel_y  =  3 +  (rand() % VEL_MAX_X);
     alien->show = 1;
     alien->collision_times = 0;
     alien->cor = al_map_rgb(rand()%256, rand()%256, rand()%256);
@@ -90,16 +96,21 @@ void draw_nave(NAVE *nave, ALLEGRO_BITMAP *player_sprite){
     int original_h = al_get_bitmap_height(player_sprite);
 
 
-    al_draw_scaled_bitmap(player_sprite, 0, 0,original_w, original_h, nave->x - NAVE_W/2, nave->y - NAVE_H/2 ,NAVE_W, NAVE_H, ALLEGRO_FLIP_HORIZONTAL);
+    al_draw_scaled_bitmap(player_sprite, 0, 0,original_w, original_h,
+                          nave->x - NAVE_W/2, nave->y - NAVE_H/2 ,NAVE_W,
+                          NAVE_H, ALLEGRO_FLIP_HORIZONTAL);
 
 }
 
-void draw_alien(ALIEN alien){
+void draw_alien(ALIEN alien, ALLEGRO_BITMAP *alien_sprite){
 
-    float y_base = SCREEN_H - (GRASS_H - NAVE_H/2);
+    int original_w = al_get_bitmap_width(alien_sprite);
+    int original_h = al_get_bitmap_height(alien_sprite);
 
-    al_draw_filled_rectangle(alien.x, alien.y, alien.x + alien.size_w,
-                                 alien.y + alien.size_h, alien.cor);
+    al_draw_scaled_bitmap(alien_sprite, 0, 0, original_w, original_w,
+                          alien.x - alien.radius, alien.y - 2*alien.radius/3,
+                          2*alien.radius, 2*alien.radius,
+                          ALLEGRO_FLIP_HORIZONTAL);
 }
 
 void update_nave(NAVE *nave){
@@ -123,27 +134,32 @@ void update_nave(NAVE *nave){
 }
 
 void update_alien(ALIEN *alien){
-    if(alien->x > SCREEN_W - ALIEN_W/2 || alien->x + alien->vel_x < 0){
-        alien->y += alien->vel_y;
-        alien->vel_x *= -1;
-    } 
-    alien->x += alien->vel_x;
+    alien->y += alien->vel_y;
 }
 
 int collision_alien_field(ALIEN alien, FORCE_FIELD field){
     float x_a_f = pow(alien.x - field.x, 2);
     float y_a_f = pow(alien.y - field.y, 2);
     float distance_field_alien = sqrt(x_a_f + y_a_f);
-    if(distance_field_alien <= field.r){
+    if(distance_field_alien <= field.r + alien.radius){
         return 1;
     } else return 0;
 }
 
-void init_force_field_alien(FORCE_FIELD *force){
+int collision_alien_nave(ALIEN alien, NAVE nave){
+    float x_a_n = pow(alien.x - nave.x, 2);
+    float y_a_n = pow(alien.y - nave.y, 2);
+    float distance_nave_alien = sqrt(x_a_n + y_a_n);
+    if(distance_nave_alien <= nave.radius + alien.radius && alien.show){
+        return 1;
+    } else return 0;
+}
+
+void init_force_field_alien(FORCE_FIELD *force, ALIEN *alien){
     for(int i = 0; i < ALIENS; i++){
-        force[i].r = RADIUS;
+        force[i].r = alien[i].radius;
         force[i].is_active = 0;
-        force[i].cor = al_map_rgb(0, 255, 0);
+        force[i].cor = al_map_rgb(rand() % 256, rand() % 256, rand() % 256);
     }
 }
 
@@ -184,18 +200,19 @@ int verify_alien_out_screen(ALIEN *alien){
 
 int main(){
     srand(time(NULL));
+    FILE *arquivo_score = fopen("score_file.txt", "r+");
     ALLEGRO_DISPLAY *display = NULL;
 	ALLEGRO_EVENT_QUEUE *event_queue = NULL;
     ALLEGRO_TIMER *timer = NULL;
     ALLEGRO_BITMAP *player_sprite = NULL;
+    ALLEGRO_BITMAP *alien_sprite = NULL;
+    ALLEGRO_BITMAP *backgroung_1 = NULL;
 
     //inicializa o Allegro
 	if(!al_init()) {
 		fprintf(stderr, "failed to initialize allegro!\n");
 		return -1;
 	}
-
-    
 
     display = al_create_display(SCREEN_W, SCREEN_H);
 	if(!display) {
@@ -241,11 +258,34 @@ int main(){
         fprintf(stderr, "failed to initialize mouse!\n");
         return -1;
     }
-    player_sprite = al_load_bitmap("Rocket.png");
+
+    //instala o sprite do foguete
+    player_sprite = al_load_bitmap("sprites/Rocket.png");
     if(!player_sprite){
         fprintf(stderr, "failed to initialize bitmap!\n");
         return -1;
     }
+
+    //instala o sprite do foguete
+    alien_sprite = al_load_bitmap("sprites/Alien.png");
+    if(!alien_sprite){
+        fprintf(stderr, "failed to initialize bitmap!\n");
+        return -1;
+    }
+
+    backgroung_1 = al_load_bitmap("planet_background/1 background/orig.png");
+    if(!backgroung_1){
+        fprintf(stderr, "failed to initialize bitmap!");
+        return -1;
+    }
+
+    //inicializa a fonte
+    al_init_font_addon();
+    al_init_ttf_addon();
+    ALLEGRO_FONT *size_32 = al_load_font("arial.ttf", 32, 1);   
+	if(size_32 == NULL) {
+		fprintf(stderr, "font file does not exist or cannot be accessed!\n");
+	}
 
     
 	//registra na fila os eventos de tempo: quando o tempo altera de t para t+1
@@ -269,16 +309,20 @@ int main(){
     initNave(&nave);
 
     FORCE_FIELD force_field[ENTITIES];
-    init_force_field_alien(force_field);
-    init_force_field_nave(&force_field[ENTITIES - 1]);
+    
+    init_force_field_nave(&force_field[ENTITIES - 1]);//O campo de força da nave é o que ocupa a última posição do vetor de campos de força
 
     ALIEN alien[ALIENS];
     for(int i = 0; i < ALIENS; i++){
         initAlien(&alien[i], i);
     }
+    
+    init_force_field_alien(force_field, alien);    
 
     int playing = 1;
     int64_t activate_time = 0;
+    float score = 0,  previous_score, record;
+    char score_text[32], final_score[32], final_record[32];
     al_start_timer(timer);
     while (playing)
     {
@@ -289,11 +333,15 @@ int main(){
 
         if(ev.type == ALLEGRO_EVENT_TIMER){
 
-            draw_scenario();
+            draw_scenario(backgroung_1);
 
             update_nave(&nave);
 
-            
+            if(al_get_timer_count(timer)%(int)FPS*2 == 0){
+                score -= 0.3;
+            }
+
+           
         
             for(int i = 0; i < ENTITIES; i++){
                 if(force_field[i].is_active){
@@ -304,6 +352,7 @@ int main(){
                             force_field[j].is_active = 1;
                             force_field[j].activate_time = al_get_timer_count(timer) + FPS*0.5;
                             alien[j].collision_times++;
+                            score += 0.08*(float)(alien[i].radius % ALIEN_RADIUS);
                             update_force_field_alien(&force_field[j], alien[j]);
                         }
                         
@@ -320,27 +369,60 @@ int main(){
                 for(int i = 0; i < ALIENS; i++){
                     initAlien(&alien[i], i);
                 }
-                init_force_field_alien(force_field);
+                init_force_field_alien(force_field, alien);
+               
             }
 
             for(int i = 0; i < ALIENS; i++){
                 if(alien[i].show){
                     update_alien(&alien[i]);
-                    draw_alien(alien[i]);
+                    draw_alien(alien[i], alien_sprite);
                 }
             }
 
-            al_flip_display();
-
-           
-
-            if(al_get_timer_count(timer)%(int)FPS == 0){
-               // printf("\n%d segundos se passaram..", (int)(al_get_timer_count(timer)/FPS));
+            for(int i = 0; i < ALIENS; i++){
+                if(collision_alien_nave(alien[i], nave)){
+                    playing = 0;
+                }
             }
+
+            sprintf(score_text, "Score: %.2f", score);
+            
+		    al_draw_text(size_32, al_map_rgb(220, 30, 0), 0, SCREEN_H - 50, 0, score_text);
+
+            al_flip_display();
+            
+            if(!playing){
+                al_rest(3);
+
+                al_clear_to_color(al_map_rgb(0,0,0));
+
+                sprintf(final_score, "Your final score was: %.2f", score);
+                al_draw_text(size_32, al_map_rgb(220, 30, 0), SCREEN_W/2, SCREEN_H/2, 0, final_score);
+
+
+                fscanf(arquivo_score, "%f", &record);
+                sprintf(final_record, "Your record is: %.2f", record);
+                al_draw_text(size_32, al_map_rgb(220, 30, 0), SCREEN_W/2, SCREEN_H/2 + 50, 0, final_record);
+                
+
+                al_flip_display();
+                al_rest(5);
+
+                rewind(arquivo_score);
+                if(fscanf(arquivo_score, "%f", &previous_score) != 1){
+                    previous_score = 0.0f;
+                }
+                if(score > previous_score){
+                    rewind(arquivo_score);
+                    fprintf(arquivo_score, "%.2f", score);
+                    fflush(arquivo_score); 
+                }
+            }
+
         }else if(ev.type == ALLEGRO_EVENT_DISPLAY_CLOSE){
             playing = 0;
         } else if (ev.type == ALLEGRO_EVENT_KEY_DOWN){
-           // printf("\ncodigo tecla %d", ev.keyboard.keycode);
 
             switch(ev.keyboard.keycode){
                 case ALLEGRO_KEY_A: nave.esq = 1; break;
@@ -366,5 +448,16 @@ int main(){
         }
     
     }
+
+    int menu = 1;
+    while(menu){
+        ALLEGRO_EVENT ev;
+        al_wait_for_event(event_queue, &ev);
+        if(ev.type == ALLEGRO_EVENT_DISPLAY_CLOSE){
+            menu = 0;
+        }
+    }
+    fclose(arquivo_score);
+    printf("%f\n", previous_score);
     return 0;
 }
