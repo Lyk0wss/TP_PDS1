@@ -9,7 +9,7 @@
 #include <time.h>  
 
 #define ALIENS 15
-#define VEL_MAX_X 5
+#define VEL_MAX_ALIEN_Y 5
 
 const int ENTITIES = ALIENS + 1;
 
@@ -57,6 +57,11 @@ typedef struct Force_Field{
     ALLEGRO_COLOR cor;
 } FORCE_FIELD;
 
+typedef struct Show_Record{
+    int show, show_times;
+    int32_t time_init;
+}  SHOW_RECORD;
+
 void draw_scenario(ALLEGRO_BITMAP *background){
     int original_w = al_get_bitmap_width(background);
     int original_h = al_get_bitmap_height(background);
@@ -82,8 +87,8 @@ void initAlien(ALIEN *alien, int times){
     alien->size_h = 20 + (rand() % ALIEN_H);
     alien->size_w = 30 + (rand() % ALIEN_W);
     alien->radius = 10 + (rand() % ALIEN_RADIUS);
-    alien->vel_x  = 10 + (rand() % VEL_MAX_X);
-    alien->vel_y  =  3 +  (rand() % VEL_MAX_X);
+    //alien->vel_x  = 10 + (rand() % VEL_MAX_ALIEN_Y);
+    alien->vel_y  =  3 +  (rand() % VEL_MAX_ALIEN_Y);
     alien->show = 1;
     alien->collision_times = 0;
     alien->cor = al_map_rgb(rand()%256, rand()%256, rand()%256);
@@ -196,6 +201,11 @@ int verify_alien_out_screen(ALIEN *alien){
     if(count == ALIENS){
         return 1;
     } else return 0;
+}
+
+void init_show_record(SHOW_RECORD *Show_Record){
+    Show_Record->show = 0;
+    Show_Record->show_times = 0;
 }
 
 int main(){
@@ -319,10 +329,13 @@ int main(){
     
     init_force_field_alien(force_field, alien);    
 
+    SHOW_RECORD show_score;
+    init_show_record(&show_score);
+
     int playing = 1;
     int64_t activate_time = 0;
     float score = 0,  previous_score, record;
-    char score_text[32], final_score[32], final_record[32];
+    char score_text[32], final_score[32], final_record[32], text_record_mid[32];
     al_start_timer(timer);
     while (playing)
     {
@@ -390,6 +403,23 @@ int main(){
             
 		    al_draw_text(size_32, al_map_rgb(220, 30, 0), 0, SCREEN_H - 50, 0, score_text);
 
+            rewind(arquivo_score);
+            if(fscanf(arquivo_score, "%f", &record) != EOF){
+                if(score > record && show_score.show == 0 && show_score.show_times == 0){
+                    
+                    show_score.time_init = al_get_timer_count(timer) + 5*FPS;
+                    show_score.show = 1;
+                    show_score.show_times = 1;
+                }
+                if(show_score.show){
+                    strcpy(text_record_mid, "Você alcnaçou um novo record!");
+                    al_draw_text(size_32, al_map_rgb(0, 0, 0), SCREEN_W/4, SCREEN_H/2, 0, text_record_mid);
+                }
+                if(show_score.time_init <= al_get_timer_count(timer) && show_score.show_times == 1){
+                    show_score.show = 0;
+                }
+            }
+
             al_flip_display();
             
             if(!playing){
@@ -401,7 +431,6 @@ int main(){
                 al_draw_text(size_32, al_map_rgb(220, 30, 0), SCREEN_W/2, SCREEN_H/2, 0, final_score);
 
 
-                fscanf(arquivo_score, "%f", &record);
                 sprintf(final_record, "Your record is: %.2f", record);
                 al_draw_text(size_32, al_map_rgb(220, 30, 0), SCREEN_W/2, SCREEN_H/2 + 50, 0, final_record);
                 
